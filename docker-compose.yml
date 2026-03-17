@@ -1,0 +1,13 @@
+version: "3.8"
+
+services:
+  trading-engine:
+    build: .
+    container_name: options-alpha-engine
+    env_file:
+      - .env
+    volumes:
+      - ./config:/app/config
+      - ./logs:/app/logs
+    restart: unless-stopped
+    command: ["options-bot", "run", "--config", "config/default_config.yaml"]
