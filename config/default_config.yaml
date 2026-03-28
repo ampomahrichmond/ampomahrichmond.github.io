@@ -1,0 +1,161 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# OPTIONS TRADING ENGINE - MASTER CONFIGURATION
+# ═══════════════════════════════════════════════════════════════════════════════
+
+engine:
+  name: "OptionsAlphaEngine"
+  mode: "paper"                    # paper | live
+  timezone: "US/Eastern"
+  max_concurrent_positions: 15
+  heartbeat_interval_sec: 30
+  shutdown_grace_period_sec: 60
+
+# ─── Scanner Configuration ────────────────────────────────────────────────────
+scanner:
+  # How many top gainers to fetch initially
+  initial_scan_size: 100
+  # Final selection after filtering
+  top_n_select: 15
+  # Minimum daily change % to consider
+  min_daily_change_pct: 5.0
+  # Maximum daily change % (filter out extreme outliers / halted stocks)
+  max_daily_change_pct: 80.0
+  # Minimum average volume (filter illiquid stocks)
+  min_avg_volume: 500000
+  # Minimum price
+  min_price: 5.0
+  # Maximum price
+  max_price: 500.0
+  # Minimum market cap (in millions)
+  min_market_cap_millions: 500
+  # Exclude specific sectors
+  excluded_sectors: []
+  # Only include optionable stocks
+  require_options: true
+  # Scan interval in minutes
+  scan_interval_minutes: 15
+  # Data source for scanning
+  data_source: "alpaca"            # alpaca | polygon
+
+# ─── Options Strategy Configuration ──────────────────────────────────────────
+strategy:
+  name: "mean_reversion_put"
+  description: "Buy PUTs on top daily gainers expecting reversion"
+
+  # Position sizing
+  position_sizing:
+    method: "fixed_risk"           # fixed_risk | fixed_amount | kelly
+    max_risk_per_trade_pct: 2.0    # Max % of portfolio per trade
+    max_portfolio_allocation_pct: 50.0  # Max % of portfolio in options
+    fixed_amount_per_trade: 500    # Used if method=fixed_amount
+    kelly_fraction: 0.25           # Used if method=kelly
+
+  # Options selection criteria
+  options:
+    type: "put"                    # put | call
+    expiry_target: "next_weekly"   # next_weekly | next_monthly | specific_dte
+    target_dte_min: 5              # Minimum days to expiration
+    target_dte_max: 12             # Maximum days to expiration
+    strike_selection: "otm"        # atm | otm | itm
+    otm_pct: 3.0                   # % out of the money for strike selection
+    min_open_interest: 100
+    min_volume: 50
+    max_bid_ask_spread_pct: 10.0   # Max spread as % of mid price
+    max_implied_volatility: 200.0  # Max IV percentile
+    min_implied_volatility: 20.0   # Min IV percentile
+    prefer_delta_range: [-0.40, -0.25]  # Target delta range for PUTs
+
+  # Entry signals
+  entry:
+    # Require RSI confirmation
+    use_rsi: true
+    rsi_overbought_threshold: 70
+    # Require volume confirmation
+    use_volume_confirmation: true
+    volume_surge_multiplier: 2.0   # Volume must be Nx average
+    # Time-based restrictions
+    no_entry_before: "09:45"       # Avoid opening bell chaos
+    no_entry_after: "15:30"        # Avoid close
+    # Wait for pullback confirmation
+    require_pullback: false
+    pullback_pct: 1.0
+
+# ─── Trailing Stop Loss Configuration ────────────────────────────────────────
+trailing_stop:
+  enabled: true
+  # Initial stop loss (from entry price)
+  initial_stop_pct: 25.0
+  # Trailing activation: profit % needed before trailing begins
+  activation_profit_pct: 10.0
+  # Trail distance once activated
+  trail_pct: 15.0
+  # Tighten trail as profit grows
+  adaptive_trailing:
+    enabled: true
+    tiers:
+      - profit_above_pct: 10.0
+        trail_pct: 15.0
+      - profit_above_pct: 25.0
+        trail_pct: 10.0
+      - profit_above_pct: 50.0
+        trail_pct: 7.0
+      - profit_above_pct: 100.0
+        trail_pct: 5.0
+  # Time-based decay: tighten stops as expiry approaches
+  time_decay_tightening:
+    enabled: true
+    # Days before expiry to start tightening
+    start_dte: 3
+    # Tighten trail by this factor per day
+    tighten_factor: 0.8
+
+# ─── Risk Management ─────────────────────────────────────────────────────────
+risk:
+  # Maximum daily loss before halting
+  max_daily_loss_pct: 5.0
+  # Maximum weekly loss before halting
+  max_weekly_loss_pct: 10.0
+  # Maximum drawdown from peak equity
+  max_drawdown_pct: 15.0
+  # Maximum number of positions
+  max_open_positions: 15
+  # Maximum positions per sector
+  max_positions_per_sector: 3
+  # Correlation check: don't overload correlated positions
+  max_correlation: 0.7
+  # Auto-close all positions before market close on expiry day
+  auto_close_on_expiry_day: true
+  auto_close_minutes_before_close: 30
+  # Circuit breaker: halt trading after N consecutive losses
+  circuit_breaker:
+    enabled: true
+    consecutive_losses: 5
+    cooldown_minutes: 120
+
+# ─── Monitoring & Alerts ─────────────────────────────────────────────────────
+monitoring:
+  # Console dashboard refresh rate
+  dashboard_refresh_sec: 5
+  # Logging
+  log_level: "INFO"
+  log_file: "logs/trading_engine.log"
+  log_rotation: "50MB"
+  # Prometheus metrics
+  prometheus:
+    enabled: true
+    port: 9090
+  # Webhook notifications
+  webhooks:
+    enabled: false
+    url: ""
+    events: ["trade_opened", "trade_closed", "stop_triggered", "circuit_breaker", "error"]
+
+# ─── Alpaca API ───────────────────────────────────────────────────────────────
+alpaca:
+  # Set via environment variables:
+  # ALPACA_API_KEY, ALPACA_SECRET_KEY
+  # or in .env file
+  base_url: "https://paper-api.alpaca.markets"  # Paper trading
+  # base_url: "https://api.alpaca.markets"      # Live trading
+  data_feed: "iex"                               # iex | sip (sip requires paid plan)
+  options_api_version: "v2"
